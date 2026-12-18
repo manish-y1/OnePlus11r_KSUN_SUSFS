@@ -1899,14 +1899,32 @@ runs:
       if: ${{ env.OP_NOMOUNT == 'true' }}
       env:
         NOMOUNT_REPO: https://github.com/maxsteeel/nomount.git
-        NOMOUNT_REF: v2.3.1
+        # "latest" = newest stable vX.Y.Z tag at build time (like SUSFS/KSUN).
+        # Set a tag (e.g. v2.4.0) here to pin a specific release instead.
+        NOMOUNT_REF: latest
+        # Used only if the tag lookup itself fails
+        NOMOUNT_FALLBACK_REF: v2.4.0
       run: |
         echo "::group::Add NoMount Support"
         set -euo pipefail
-        
+
+        if [ "$NOMOUNT_REF" = "latest" ]; then
+          # Stable tags only: skips pre-release/test tags such as v2.3.0-720
+          NOMOUNT_REF=$(git ls-remote --tags --refs "$NOMOUNT_REPO" 'v*' 2>/dev/null \
+            | awk '{sub("refs/tags/", "", $2); print $2}' \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' \
+            | sort -V | tail -n1 || true)
+          if [ -z "$NOMOUNT_REF" ]; then
+            echo "::warning::Could not resolve the latest NoMount tag, falling back to $NOMOUNT_FALLBACK_REF"
+            NOMOUNT_REF="$NOMOUNT_FALLBACK_REF"
+          fi
+          echo "Resolved latest NoMount release: $NOMOUNT_REF"
+        fi
+
         NOMOUNT_DIR="$GITHUB_WORKSPACE/nomount"
         rm -rf "$NOMOUNT_DIR"
         git clone --depth 1 --branch "$NOMOUNT_REF" "$NOMOUNT_REPO" "$NOMOUNT_DIR"
+        echo "NoMount commit: $(git -C "$NOMOUNT_DIR" rev-parse --short HEAD)"
         
         cd "$COMMON_KERNEL_FOLDER"
         # Copy (not symlink) so the source survives cache/out-of-tree builds
